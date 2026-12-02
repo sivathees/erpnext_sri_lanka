@@ -268,23 +268,47 @@ def apply_sri_lanka_payroll_deductions(doc, method=None):
 	_recalculate_salary_slip_totals(doc)
 
 
+def _has_field(doc, fieldname: str) -> bool:
+	return hasattr(doc, fieldname) or (isinstance(doc, dict) and fieldname in doc)
+
+
+def _round_total(value: float) -> float:
+	rounded_fn = getattr(getattr(frappe, "utils", None), "rounded", None)
+	if callable(rounded_fn):
+		return flt(rounded_fn(value), 2)
+	return flt(round(value), 2)
+
+
 def _recalculate_salary_slip_totals(doc):
 	"""Recompute Salary Slip totals after Sri Lanka statutory deductions are updated."""
-	total_deduction = flt(sum(flt(row.get("amount")) for row in (doc.get("deductions") or [])), 2)
+	total_deduction = flt(
+		sum(
+			flt(row.get("amount"))
+			for row in (doc.get("deductions") or [])
+			if not row.get("do_not_include_in_total")
+		),
+		2,
+	)
 	gross_pay = flt(doc.get("gross_pay"), 2)
 	net_pay = flt(gross_pay - total_deduction, 2)
 	exchange_rate = flt(doc.get("exchange_rate")) or 1.0
+	rounded_disabled = bool(
+		doc.is_rounded_total_disabled()
+		if hasattr(doc, "is_rounded_total_disabled") and callable(doc.is_rounded_total_disabled)
+		else doc.get("disable_rounded_total")
+	)
 
 	doc.total_deduction = total_deduction
 	doc.net_pay = net_pay
-	if hasattr(doc, "base_total_deduction") or "base_total_deduction" in doc:
+	if _has_field(doc, "base_total_deduction"):
 		doc.base_total_deduction = flt(total_deduction * exchange_rate, 2)
-	if hasattr(doc, "base_net_pay") or "base_net_pay" in doc:
+	if _has_field(doc, "base_net_pay"):
 		doc.base_net_pay = flt(net_pay * exchange_rate, 2)
-	if hasattr(doc, "rounded_total") or "rounded_total" in doc:
-		doc.rounded_total = flt(round(net_pay), 2)
-	if hasattr(doc, "base_rounded_total") or "base_rounded_total" in doc:
-		doc.base_rounded_total = flt(round(net_pay * exchange_rate), 2)
+	if _has_field(doc, "rounded_total"):
+		doc.rounded_total = net_pay if rounded_disabled else _round_total(net_pay)
+	if _has_field(doc, "base_rounded_total"):
+		base_net = flt(net_pay * exchange_rate, 2)
+		doc.base_rounded_total = base_net if rounded_disabled else _round_total(base_net)
 	if hasattr(doc, "set_net_total_in_words") and callable(doc.set_net_total_in_words):
 		doc.set_net_total_in_words()
 

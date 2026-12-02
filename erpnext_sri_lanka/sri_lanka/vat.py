@@ -27,7 +27,7 @@ def validate_sri_lanka_invoice(doc, method=None):
 
 
 def _validate_tax_invoice_registration(doc):
-	if doc.doctype != "Sales Invoice":
+	if doc.doctype not in ("Sales Invoice", "POS Invoice"):
 		return
 
 	vat_invoice_type = doc.get("vat_invoice_type")

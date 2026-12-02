@@ -210,6 +210,15 @@ def update_itemised_tax_data(doc):
 
 	itemised_tax = get_itemised_tax(doc)
 	export_flag = is_export_invoice(doc)
+	vat_accounts = set(get_vat_accounts(doc.company).keys()) if getattr(doc, "company", None) else set()
+	has_vat_settings = bool(
+		getattr(doc, "company", None) and frappe.db.exists("VAT Settings", doc.company)
+	)
+	vat_descriptions = {
+		t.description
+		for t in (doc.get("taxes") or [])
+		if t.get("account_head") in vat_accounts and t.get("description")
+	}
 
 	for row in doc.items:
 		tax_rate = 0.0
@@ -217,7 +226,9 @@ def update_itemised_tax_data(doc):
 		item_code = row.item_code or row.item_name
 
 		if itemised_tax.get(item_code):
-			for tax in itemised_tax[item_code].values():
+			for desc, tax in itemised_tax[item_code].items():
+				if has_vat_settings and doc.get("taxes") and desc not in vat_descriptions:
+					continue
 				rate = flt(tax.get("tax_rate", 0), row.precision("tax_rate"))
 				tax_amount += flt((row.net_amount * rate) / 100, row.precision("tax_amount"))
 				tax_rate += rate
@@ -225,7 +236,7 @@ def update_itemised_tax_data(doc):
 		if row.item_code and not row.get("is_exempt"):
 			row.is_exempt = frappe.get_cached_value("Item", row.item_code, "is_exempt") or 0
 
-		if not row.get("is_exempt") and (not tax_rate or row.get("is_zero_rated")):
+		if not row.get("is_exempt") and (not tax_rate or row.get("is_zero_rated") or export_flag):
 			item_zero = (
 				frappe.get_cached_value("Item", row.item_code, "is_zero_rated") if row.item_code else 0
 			)
